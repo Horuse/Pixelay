@@ -57,15 +57,3 @@ It defines positive and negative advances for private Unicode characters:
 - `\uE301` to `\uE340`: positive shifts from +1 to +64 pixels.
 
 The helper method `HudSpace.offset(pixels)` composes the shortest glyph sequence for any horizontal distance.
-
-## Comparison with Other Plugins
-
-| Feature | BetterHud | Pixelay Screen HUD |
-| :--- | :--- | :--- |
-| **Font Generation Method** | Rasterizes TTF files into 400+ PNG images | References vanilla Minecraft textures directly |
-| **Resource Pack Size** | ~4.2 MB | ~25 KB to 350 KB |
-| **Texture Count** | 490+ image files | 0 extra image files |
-| **Color Fidelity** | Modifies RGB bits in shaders | Pure RGB / Hex / Adventure gradients |
-| **Drop Shadows** | Distorted by color bit masks | Pure vanilla shadow quads |
-| **Custom Glyph Support** | Requires manual configuration | Automatically scans external resource packs |
-| **Cyrillic Support** | Large extra texture sheets | Native `nonlatin_european.png` and `accented.png` |
