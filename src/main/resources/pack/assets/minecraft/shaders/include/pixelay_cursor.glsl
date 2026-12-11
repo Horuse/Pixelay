@@ -81,9 +81,9 @@ bool pixelay_cursor(vec2 look, int state, vec2 screen, out vec4 color) {
     // Screen px per sprite px: the sprites are sized for a 1080 px tall screen.
     float pixel = PIXELAY_CURSOR_SCALE * screen.y / 1080.0;
     vec4 info = PIXELAY_SPRITES[sprite];
-    // Like an OS cursor: at the right and bottom edges the sprite goes off the screen, but its tip stays two
+    // Like an OS cursor: at the right and bottom edges the sprite goes off the screen, but its tip stays four
     // sprite pixels inside, so the whole screen can be pointed at. The hot spot itself is not moved.
-    vec2 drawAt = clamp(hotSpot, vec2(0.0, 2.0 * pixel), screen - vec2(2.0 * pixel, 0.0));
+    vec2 drawAt = clamp(hotSpot, vec2(0.0, 4.0 * pixel), screen - vec2(4.0 * pixel, 0.0));
     // Sprite px from the sprite's top-left (y down), the hot spot on the pointed point.
     vec2 texel = vec2(gl_FragCoord.x - drawAt.x, drawAt.y - gl_FragCoord.y) / pixel + info.zw;
     if (texel.x < -1.0 || texel.y < -1.0 || texel.x > info.x + 1.0 || texel.y > info.y + 1.0) {
