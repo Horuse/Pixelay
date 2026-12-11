@@ -392,15 +392,13 @@ public final class ScreenSession {
         // Relative angles to camera facing canvas center.
         double relative = Math.toRadians(((((yaw - lookOrigin + 180) % 360) + 360) % 360) - 180);
         double p = Math.toRadians(pitch);
-        double forward = Math.cos(relative);
-        double tangentX = forward > 1.0e-4 ? Math.tan(relative) : Math.signum(relative) * 1.0e4;
-        double tangentY = -Math.tan(p) / Math.max(forward, 1.0e-4);
+        // Linear and independent per axis (yaw -> x, pitch -> y); must match pixelay_look_point in the shader.
         CanvasResolution res = canvas.resolution();
         double aspect = res.pixelWidth() / res.pixelHeight();
         double t = halfHeightTan;
         return new double[] {
-            Math.max(0, Math.min(res.pixelWidth(), ((1 + tangentX / (t * aspect)) * res.pixelWidth()) / 2)),
-            Math.max(0, Math.min(res.pixelHeight(), ((1 - tangentY / t) * res.pixelHeight()) / 2)),
+            Math.max(0, Math.min(res.pixelWidth(), ((1 + relative / (t * aspect)) * res.pixelWidth()) / 2)),
+            Math.max(0, Math.min(res.pixelHeight(), ((1 + p / t) * res.pixelHeight()) / 2)),
         };
     }
 

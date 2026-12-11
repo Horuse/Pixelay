@@ -28,18 +28,15 @@ vec4 pixelay_water(vec2 uv) {
 }
 
 // Where the look points on the screen, in screen px from the bottom-left (clamped to the screen).
+// The mapping is linear and the axes are independent: yaw moves the cursor only along x, pitch only along y,
+// so the cursor feels the same everywhere on the screen. Must match ScreenSession.lookPixel in the plugin.
 vec2 pixelay_look_point(vec2 look, float halfHeight, vec2 screen) {
     // Relative to the camera, which looks along yaw 0 and pitch 0.
     float yaw = radians(mod(look.x + 180.0, 360.0) - 180.0);
     float pitch = radians(look.y);
-    float forward = cos(yaw);
-    vec2 tangent = vec2(
-        forward > 1.0e-4 ? tan(yaw) : sign(yaw) * 1.0e4,
-        -tan(pitch) / max(forward, 1.0e-4)
-    );
     float aspect = screen.x / max(screen.y, 1.0);
     float fitScale = max(1.0, PIXELAY_TARGET_ASPECT / max(aspect, 0.01));
-    vec2 ndc = clamp(vec2(tangent.x / (halfHeight * aspect * fitScale), tangent.y / (halfHeight * fitScale)), -1.0, 1.0);
+    vec2 ndc = clamp(vec2(yaw / (halfHeight * aspect * fitScale), -pitch / (halfHeight * fitScale)), -1.0, 1.0);
     return (ndc * 0.5 + 0.5) * screen;
 }
 
@@ -84,8 +81,15 @@ bool pixelay_cursor(vec2 look, int state, vec2 screen, out vec4 color) {
     // Screen px per sprite px: the sprites are sized for a 1080 px tall screen.
     float pixel = PIXELAY_CURSOR_SCALE * screen.y / 1080.0;
     vec4 info = PIXELAY_SPRITES[sprite];
+    // Near the right and bottom edges the sprite (drawn right and down from the hot spot) is shifted back so
+    // it stays fully on the screen, like it does at the left and top edges.
+    vec2 over = vec2(
+        max(0.0, hotSpot.x + (info.x - info.z) * pixel - screen.x),
+        max(0.0, (info.y - info.w) * pixel - hotSpot.y)
+    );
+    vec2 drawAt = hotSpot + vec2(-over.x, over.y);
     // Sprite px from the sprite's top-left (y down), the hot spot on the pointed point.
-    vec2 texel = vec2(gl_FragCoord.x - hotSpot.x, hotSpot.y - gl_FragCoord.y) / pixel + info.zw;
+    vec2 texel = vec2(gl_FragCoord.x - drawAt.x, drawAt.y - gl_FragCoord.y) / pixel + info.zw;
     if (texel.x < -1.0 || texel.y < -1.0 || texel.x > info.x + 1.0 || texel.y > info.y + 1.0) {
         return false;
     }
