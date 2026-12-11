@@ -28,18 +28,15 @@ vec4 pixelay_water(vec2 uv) {
 }
 
 // Where the look points on the screen, in screen px from the bottom-left (clamped to the screen).
+// The mapping is linear and the axes are independent: yaw moves the cursor only along x, pitch only along y,
+// so the cursor feels the same everywhere on the screen. Must match ScreenSession.lookPixel in the plugin.
 vec2 pixelay_look_point(vec2 look, float halfHeight, vec2 screen) {
     // Relative to the camera, which looks along yaw 0 and pitch 0.
     float yaw = radians(mod(look.x + 180.0, 360.0) - 180.0);
     float pitch = radians(look.y);
-    float forward = cos(yaw);
-    vec2 tangent = vec2(
-        forward > 1.0e-4 ? tan(yaw) : sign(yaw) * 1.0e4,
-        -tan(pitch) / max(forward, 1.0e-4)
-    );
     float aspect = screen.x / max(screen.y, 1.0);
     float fitScale = max(1.0, PIXELAY_TARGET_ASPECT / max(aspect, 0.01));
-    vec2 ndc = clamp(vec2(tangent.x / (halfHeight * aspect * fitScale), tangent.y / (halfHeight * fitScale)), -1.0, 1.0);
+    vec2 ndc = clamp(vec2(yaw / (halfHeight * aspect * fitScale), -pitch / (halfHeight * fitScale)), -1.0, 1.0);
     return (ndc * 0.5 + 0.5) * screen;
 }
 
@@ -84,8 +81,11 @@ bool pixelay_cursor(vec2 look, int state, vec2 screen, out vec4 color) {
     // Screen px per sprite px: the sprites are sized for a 1080 px tall screen.
     float pixel = PIXELAY_CURSOR_SCALE * screen.y / 1080.0;
     vec4 info = PIXELAY_SPRITES[sprite];
+    // Like an OS cursor: at the right and bottom edges the sprite goes off the screen, but its tip stays four
+    // sprite pixels inside, so the whole screen can be pointed at. The hot spot itself is not moved.
+    vec2 drawAt = clamp(hotSpot, vec2(0.0, 4.0 * pixel), screen - vec2(4.0 * pixel, 0.0));
     // Sprite px from the sprite's top-left (y down), the hot spot on the pointed point.
-    vec2 texel = vec2(gl_FragCoord.x - hotSpot.x, hotSpot.y - gl_FragCoord.y) / pixel + info.zw;
+    vec2 texel = vec2(gl_FragCoord.x - drawAt.x, drawAt.y - gl_FragCoord.y) / pixel + info.zw;
     if (texel.x < -1.0 || texel.y < -1.0 || texel.x > info.x + 1.0 || texel.y > info.y + 1.0) {
         return false;
     }
