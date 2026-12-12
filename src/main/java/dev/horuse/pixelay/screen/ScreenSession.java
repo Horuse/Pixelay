@@ -23,6 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.bukkit.Bukkit;
@@ -92,6 +93,8 @@ public final class ScreenSession {
     /** Reference yaw for player look angle (0 for shader cursor, else camera yaw). */
     private float lookOrigin;
     private volatile long lastPullBack;
+    /** Which {@link ScreenKey}s are held now, to fire each key once per press. */
+    private final boolean[] heldKeys = new boolean[ScreenKey.values().length];
     /** Half height tangent of the canvas seen from camera to map angles to pixels. */
     private volatile double halfHeightTan;
     private CanvasClickCatcher clickCatcher;
@@ -511,6 +514,44 @@ public final class ScreenSession {
         if (delta != 0) {
             scroll(delta);
         }
+    }
+
+    /**
+     * Called with the player's movement input (network thread). Fires a key once on each fresh press,
+     * not on every packet while it is held.
+     */
+    void input(boolean up, boolean down, boolean left, boolean right, boolean confirm) {
+        boolean[] now = { up, down, left, right, confirm };
+        ScreenKey[] keys = ScreenKey.values();
+        for (int i = 0; i < keys.length; i++) {
+            boolean pressed;
+            synchronized (heldKeys) {
+                pressed = now[i] && !heldKeys[i];
+                heldKeys[i] = now[i];
+            }
+            if (pressed) {
+                press(keys[i]);
+            }
+        }
+    }
+
+    /** Hands a pressed key to the {@code onKey} callback, or scrolls with W and S if it does not handle it. */
+    private void press(ScreenKey key) {
+        if (closed) {
+            return;
+        }
+        Bukkit.getScheduler().runTask(Pixelay.plugin(), () -> {
+            if (closed) {
+                return;
+            }
+            if (options.onKey() != null && options.onKey().test(this, key)) {
+                refresh();
+            } else if (key == ScreenKey.UP) {
+                scroll(-1);
+            } else if (key == ScreenKey.DOWN) {
+                scroll(1);
+            }
+        });
     }
 
     void scroll(int notches) {
@@ -971,7 +1012,8 @@ public final class ScreenSession {
         ScreenTransition fadeOut,
         Consumer<ScreenSession> onOpen,
         BiConsumer<ScreenSession, CloseReason> onClose,
-        BiConsumer<ScreenSession, String> onHover
+        BiConsumer<ScreenSession, String> onHover,
+        BiPredicate<ScreenSession, ScreenKey> onKey
     ) {}
 
     // --- options -----------------------------------------------------------------------------------------
@@ -1002,6 +1044,7 @@ public final class ScreenSession {
         private Consumer<ScreenSession> onOpen;
         private BiConsumer<ScreenSession, CloseReason> onClose;
         private BiConsumer<ScreenSession, String> onHover;
+        private BiPredicate<ScreenSession, ScreenKey> onKey;
 
         private Builder(Player player) {
             this.player = player;
@@ -1114,6 +1157,15 @@ public final class ScreenSession {
             return this;
         }
 
+        /**
+         * Callback executed when the player presses a {@link ScreenKey}. Returns true if it handled the key;
+         * otherwise W and S scroll the content under the cursor, and the other keys do nothing.
+         */
+        public Builder onKey(BiPredicate<ScreenSession, ScreenKey> callback) {
+            this.onKey = callback;
+            return this;
+        }
+
         /** Configures identical transitions for fade-in and fade-out. */
         public Builder transition(ScreenTransition transition) {
             this.fadeIn = transition != null ? transition : ScreenTransition.none();
@@ -1166,7 +1218,8 @@ public final class ScreenSession {
                 fadeOut,
                 onOpen,
                 onClose,
-                onHover
+                onHover,
+                onKey
             );
         }
 

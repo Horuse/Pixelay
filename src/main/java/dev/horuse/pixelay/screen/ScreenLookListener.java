@@ -39,18 +39,16 @@ public class ScreenLookListener implements PacketListener {
             session.heldItemChange(packet.getSlot());
         } else if (event.getPacketType() == PacketType.Play.Client.STEER_VEHICLE) {
             WrapperPlayClientSteerVehicle packet = new WrapperPlayClientSteerVehicle(event);
-            if (packet.getForward() > 0.1f) {
-                session.scroll(-1);
-            } else if (packet.getForward() < -0.1f) {
-                session.scroll(1);
-            }
+            session.input(
+                packet.getForward() > 0.1f,
+                packet.getForward() < -0.1f,
+                packet.getSideways() > 0.1f,
+                packet.getSideways() < -0.1f,
+                packet.isJump()
+            );
         } else if (event.getPacketType() == PacketType.Play.Client.PLAYER_INPUT) {
             WrapperPlayClientPlayerInput packet = new WrapperPlayClientPlayerInput(event);
-            if (packet.isForward()) {
-                session.scroll(-1);
-            } else if (packet.isBackward()) {
-                session.scroll(1);
-            }
+            session.input(packet.isForward(), packet.isBackward(), packet.isLeft(), packet.isRight(), packet.isJump());
         }
     }
 }
