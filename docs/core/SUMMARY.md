@@ -44,6 +44,7 @@
 * [Core Shader Cursor](screen-sessions/core-shader-cursor.md)
 * [Screen Transitions](screen-sessions/screen-transitions.md)
 * [Input & Interaction Controls](screen-sessions/input-and-interaction-controls.md)
+* [Keyboard Input & Focus](screen-sessions/keyboard-input-and-focus.md)
 
 ## Examples & Guides
 * [Overview](examples-and-guides/README.md)

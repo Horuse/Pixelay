@@ -22,6 +22,8 @@ Every UI component in Pixelay extends `Box<S>`. You can also create empty boxes 
 | `.margin(all)` / `.margin(v, h)` | `margin` | Sets outer margin around the box (accepts negative values). |
 | `.border(width, color)` | `border` | Sets border thickness and ARGB color or hex string (`"#38BDF8"`). |
 | `.borderTop(w, c)` etc. | `border-top` etc. | Sets border thickness and color on specific edges. |
+| `.outline(width, color)` | `outline` | Draws a line outside the border. An outline does not change the layout, and it is drawn above the other boxes. |
+| `.outlineOffset(px)` | `outline-offset` | Sets the gap between the border and the outline. A negative value draws the outline inside the box. |
 
 ## Visibility & Clipping
 
