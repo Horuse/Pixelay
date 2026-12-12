@@ -7,6 +7,7 @@ import dev.horuse.pixelay.components.CanvasCursor;
 import dev.horuse.pixelay.data.Canvas;
 import dev.horuse.pixelay.data.CanvasResolution;
 import dev.horuse.pixelay.data.Layers;
+import dev.horuse.pixelay.layout.FocusDirection;
 import dev.horuse.pixelay.layout.MountedLayout;
 import dev.horuse.pixelay.layout.ScrollView;
 import dev.horuse.pixelay.listeners.ChatSuppression;
@@ -23,6 +24,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.bukkit.Bukkit;
@@ -68,6 +70,10 @@ public final class ScreenSession {
     private static final int LOAD_RADIUS_CHUNKS = 1;
     /** Blocks above camera where player sits with a shader cursor. */
     private static final double SHADER_SEAT_HEIGHT = 4;
+    /** Largest overshoot in degrees past the canvas edge before the camera is pulled back. */
+    private static final double PULL_BACK_TRIGGER = 10;
+    /** Minimum nanoseconds between two pull-backs, so stale look packets do not trigger another one. */
+    private static final long PULL_BACK_COOLDOWN = 300_000_000L;
 
     private final Player player;
     private final Options options;
@@ -87,6 +93,9 @@ public final class ScreenSession {
     private ShaderCursor shaderCursor;
     /** Reference yaw for player look angle (0 for shader cursor, else camera yaw). */
     private float lookOrigin;
+    private volatile long lastPullBack;
+    /** Which {@link ScreenKey}s are held now, to fire each key once per press. */
+    private final boolean[] heldKeys = new boolean[ScreenKey.values().length];
     /** Half height tangent of the canvas seen from camera to map angles to pixels. */
     private volatile double halfHeightTan;
     private CanvasClickCatcher clickCatcher;
@@ -375,6 +384,7 @@ public final class ScreenSession {
         cursorX = pixel[0];
         cursorY = pixel[1];
         if (shaderCursor != null) {
+            pullBackLook(yaw, pitch);
             // Shader renders cursor locally on client.
             return;
         }
@@ -383,6 +393,35 @@ public final class ScreenSession {
                 cursor.move(canvas, cursorX, cursorY);
             }
         });
+    }
+
+    /**
+     * Pulls the camera back near the canvas edge after a large overshoot. The cursor is clamped at the edge
+     * meanwhile, so the snap is not visible, and the player does not have to turn all the overshoot back
+     * (or wrap around at 180 degrees). Small overshoots are left alone, so the camera is not fought every tick.
+     */
+    private void pullBackLook(float yaw, float pitch) {
+        CanvasResolution res = canvas.resolution();
+        double aspect = res.pixelWidth() / res.pixelHeight();
+        double yawLimit = Math.toDegrees(halfHeightTan * aspect);
+        double pitchLimit = Math.toDegrees(halfHeightTan);
+        double relative = ((((yaw - lookOrigin + 180) % 360) + 360) % 360) - 180;
+        double newYaw = pullBack(relative, yawLimit, 180);
+        double newPitch = pullBack(pitch, pitchLimit, 90);
+        long now = System.nanoTime();
+        if ((newYaw != relative || newPitch != pitch) && now - lastPullBack > PULL_BACK_COOLDOWN) {
+            lastPullBack = now;
+            PacketUtils.sendLook(player, (float) (lookOrigin + newYaw), (float) newPitch);
+        }
+    }
+
+    /** Returns the angle moved back near the limit if it overshoots it by more than the trigger, else unchanged. */
+    private static double pullBack(double angle, double limit, double max) {
+        double trigger = Math.min(PULL_BACK_TRIGGER, 0.5 * (max - limit));
+        if (trigger <= 0 || Math.abs(angle) <= limit + trigger) {
+            return angle;
+        }
+        return Math.copySign(limit + trigger / 5, angle);
     }
 
     /**
@@ -432,6 +471,8 @@ public final class ScreenSession {
                 layout.refresh();
                 return;
             }
+            // The focus ring is for the keyboard: a click hides it.
+            layout.clearFocus();
             layout.click(cursorX, cursorY, clicker);
         }
     }
@@ -475,6 +516,69 @@ public final class ScreenSession {
         lastScrollTime = now;
         if (delta != 0) {
             scroll(delta);
+        }
+    }
+
+    /**
+     * Called with the player's movement input (network thread). Fires a key once on each fresh press,
+     * not on every packet while it is held.
+     */
+    void input(boolean up, boolean down, boolean left, boolean right, boolean confirm) {
+        boolean[] now = { up, down, left, right, confirm };
+        ScreenKey[] keys = ScreenKey.values();
+        for (int i = 0; i < keys.length; i++) {
+            boolean pressed;
+            synchronized (heldKeys) {
+                pressed = now[i] && !heldKeys[i];
+                heldKeys[i] = now[i];
+            }
+            if (pressed) {
+                press(keys[i]);
+            }
+        }
+    }
+
+    /** Hands a pressed key to the {@code onKey} callback, or scrolls with W and S if it does not handle it. */
+    private void press(ScreenKey key) {
+        if (closed) {
+            return;
+        }
+        Bukkit.getScheduler().runTask(Pixelay.plugin(), () -> {
+            if (closed) {
+                return;
+            }
+            if (options.onKey() != null && options.onKey().test(this, key)) {
+                refresh();
+            } else {
+                pressFocusKey(key);
+            }
+        });
+    }
+
+    /**
+     * Moves keyboard focus between the clickable boxes of the layout, or presses the focused one. W and S keep
+     * scrolling while the layout has something to scroll.
+     */
+    private void pressFocusKey(ScreenKey key) {
+        MountedLayout layout = currentLayout();
+        if (key == ScreenKey.CONFIRM) {
+            layout.activateFocus(player);
+            return;
+        }
+        boolean vertical = key == ScreenKey.UP || key == ScreenKey.DOWN;
+        int notches = key == ScreenKey.UP ? -1 : 1;
+        if (vertical && layout.scrollableAt(cursorX, cursorY) != null) {
+            scroll(notches);
+            return;
+        }
+        FocusDirection direction = switch (key) {
+            case UP -> FocusDirection.UP;
+            case DOWN -> FocusDirection.DOWN;
+            case LEFT -> FocusDirection.LEFT;
+            default -> FocusDirection.RIGHT;
+        };
+        if (!layout.moveFocus(direction) && vertical) {
+            scroll(notches);
         }
     }
 
@@ -936,7 +1040,8 @@ public final class ScreenSession {
         ScreenTransition fadeOut,
         Consumer<ScreenSession> onOpen,
         BiConsumer<ScreenSession, CloseReason> onClose,
-        BiConsumer<ScreenSession, String> onHover
+        BiConsumer<ScreenSession, String> onHover,
+        BiPredicate<ScreenSession, ScreenKey> onKey
     ) {}
 
     // --- options -----------------------------------------------------------------------------------------
@@ -967,6 +1072,7 @@ public final class ScreenSession {
         private Consumer<ScreenSession> onOpen;
         private BiConsumer<ScreenSession, CloseReason> onClose;
         private BiConsumer<ScreenSession, String> onHover;
+        private BiPredicate<ScreenSession, ScreenKey> onKey;
 
         private Builder(Player player) {
             this.player = player;
@@ -1079,6 +1185,15 @@ public final class ScreenSession {
             return this;
         }
 
+        /**
+         * Callback executed when the player presses a {@link ScreenKey}. Returns true if it handled the key;
+         * otherwise W and S scroll the content under the cursor, and the other keys do nothing.
+         */
+        public Builder onKey(BiPredicate<ScreenSession, ScreenKey> callback) {
+            this.onKey = callback;
+            return this;
+        }
+
         /** Configures identical transitions for fade-in and fade-out. */
         public Builder transition(ScreenTransition transition) {
             this.fadeIn = transition != null ? transition : ScreenTransition.none();
@@ -1131,7 +1246,8 @@ public final class ScreenSession {
                 fadeOut,
                 onOpen,
                 onClose,
-                onHover
+                onHover,
+                onKey
             );
         }
 

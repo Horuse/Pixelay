@@ -9,6 +9,10 @@ Pixelay intercepts spectator attack and interact packets via PacketEvents:
 - Left-click packets map to primary button clicks and canvas drawing actions.
 - Right-click packets map to secondary actions and context triggers.
 
+## Keyboard Input
+
+Pixelay also reads the W, A, S, D and Space keys. See [Keyboard Input & Focus](keyboard-input-and-focus.md).
+
 ## Sneak Blocking & Chat Suppression
 
 To prevent accidental interface dismissal and unwanted player movement:

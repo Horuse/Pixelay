@@ -9,6 +9,7 @@ The `State` enum defines built-in interactive states:
 - `State.HOVERED`: Triggered when the player spectator cursor points inside the component bounding box.
 - `State.SELECTED`: Triggered when an item or tab is active.
 - `State.DISABLED`: Disables click interactions and applies subdued styling.
+- `State.FOCUSED`: Triggered when the box has keyboard focus (see [Keyboard Input & Focus](../screen-sessions/keyboard-input-and-focus.md)). A focused box without an outline gets a white ring of 2 px.
 
 ```java
 import dev.horuse.pixelay.layout.State;
