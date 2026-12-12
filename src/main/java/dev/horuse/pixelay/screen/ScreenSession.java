@@ -68,6 +68,10 @@ public final class ScreenSession {
     private static final int LOAD_RADIUS_CHUNKS = 1;
     /** Blocks above camera where player sits with a shader cursor. */
     private static final double SHADER_SEAT_HEIGHT = 4;
+    /** Largest overshoot in degrees past the canvas edge before the camera is pulled back. */
+    private static final double PULL_BACK_TRIGGER = 25;
+    /** Minimum nanoseconds between two pull-backs, so stale look packets do not trigger another one. */
+    private static final long PULL_BACK_COOLDOWN = 300_000_000L;
 
     private final Player player;
     private final Options options;
@@ -87,6 +91,7 @@ public final class ScreenSession {
     private ShaderCursor shaderCursor;
     /** Reference yaw for player look angle (0 for shader cursor, else camera yaw). */
     private float lookOrigin;
+    private volatile long lastPullBack;
     /** Half height tangent of the canvas seen from camera to map angles to pixels. */
     private volatile double halfHeightTan;
     private CanvasClickCatcher clickCatcher;
@@ -375,6 +380,7 @@ public final class ScreenSession {
         cursorX = pixel[0];
         cursorY = pixel[1];
         if (shaderCursor != null) {
+            pullBackLook(yaw, pitch);
             // Shader renders cursor locally on client.
             return;
         }
@@ -383,6 +389,35 @@ public final class ScreenSession {
                 cursor.move(canvas, cursorX, cursorY);
             }
         });
+    }
+
+    /**
+     * Pulls the camera back near the canvas edge after a large overshoot. The cursor is clamped at the edge
+     * meanwhile, so the snap is not visible, and the player does not have to turn all the overshoot back
+     * (or wrap around at 180 degrees). Small overshoots are left alone, so the camera is not fought every tick.
+     */
+    private void pullBackLook(float yaw, float pitch) {
+        CanvasResolution res = canvas.resolution();
+        double aspect = res.pixelWidth() / res.pixelHeight();
+        double yawLimit = Math.toDegrees(halfHeightTan * aspect);
+        double pitchLimit = Math.toDegrees(halfHeightTan);
+        double relative = ((((yaw - lookOrigin + 180) % 360) + 360) % 360) - 180;
+        double newYaw = pullBack(relative, yawLimit, 180);
+        double newPitch = pullBack(pitch, pitchLimit, 90);
+        long now = System.nanoTime();
+        if ((newYaw != relative || newPitch != pitch) && now - lastPullBack > PULL_BACK_COOLDOWN) {
+            lastPullBack = now;
+            PacketUtils.sendLook(player, (float) (lookOrigin + newYaw), (float) newPitch);
+        }
+    }
+
+    /** Returns the angle moved back near the limit if it overshoots it by more than the trigger, else unchanged. */
+    private static double pullBack(double angle, double limit, double max) {
+        double trigger = Math.min(PULL_BACK_TRIGGER, 0.5 * (max - limit));
+        if (trigger <= 0 || Math.abs(angle) <= limit + trigger) {
+            return angle;
+        }
+        return Math.copySign(limit + trigger / 5, angle);
     }
 
     /**
