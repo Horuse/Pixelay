@@ -45,6 +45,8 @@ public final class MountedLayout implements CanvasComponent {
     /** Border edge panels mapped by box in top, right, bottom, left order. */
     private final Map<Box<?>, TextBackground[]> borders = new IdentityHashMap<>();
     private final Map<Box<?>, TextBackground[]> outlines = new IdentityHashMap<>();
+    /** The highest depth step that the boxes of the last layout use. */
+    private int topStep;
     /** The box with keyboard focus, or null. */
     private Box<?> focusedBox;
     private final Map<Box<?>, Integer> compositedColors = new IdentityHashMap<>();
@@ -120,6 +122,7 @@ public final class MountedLayout implements CanvasComponent {
         for (Box<?> box : boxes) {
             top = Math.max(top, box.paintEnd);
         }
+        topStep = top;
         Layers.reportTopStep(canvas, this, top);
     }
 
@@ -454,7 +457,7 @@ public final class MountedLayout implements CanvasComponent {
     }
 
     /**
-     * Draws the outline of a box as four bars outside its border edge, above every other box. The outline
+     * Draws the outline of a box as four bars outside its border edge, one step above the topmost box. The outline
      * does not take part in layout.
      */
     private void syncBoxOutline(Box<?> box, Player viewer, int durationTicksParam) {
@@ -495,7 +498,9 @@ public final class MountedLayout implements CanvasComponent {
             }
         }
         int argb = active ? outline.argb() : 0;
-        float depth = Layers.at(Layers.MAX_STEP, viewer);
+        // One step above the topmost box. A deeper step would move the outline on the screen, because the
+        // canvas is seen in perspective.
+        float depth = Layers.at(Math.min(Layers.MAX_STEP, topStep + 1), viewer);
         int durationTicks = durationTicksParam > 0 ? durationTicksParam : box.visualTransformationDurationTicks();
         for (int i = 0; i < edges.length; i++) {
             edges[i].sync(
