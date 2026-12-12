@@ -69,7 +69,7 @@ public final class ScreenSession {
     /** Blocks above camera where player sits with a shader cursor. */
     private static final double SHADER_SEAT_HEIGHT = 4;
     /** Largest overshoot in degrees past the canvas edge before the camera is pulled back. */
-    private static final double PULL_BACK_TRIGGER = 25;
+    private static final double PULL_BACK_TRIGGER = 10;
     /** Minimum nanoseconds between two pull-backs, so stale look packets do not trigger another one. */
     private static final long PULL_BACK_COOLDOWN = 300_000_000L;
 
