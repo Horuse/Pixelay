@@ -44,6 +44,9 @@ public final class MountedLayout implements CanvasComponent {
     private final Map<Box<?>, TextBackground> backgrounds = new IdentityHashMap<>();
     /** Border edge panels mapped by box in top, right, bottom, left order. */
     private final Map<Box<?>, TextBackground[]> borders = new IdentityHashMap<>();
+    private final Map<Box<?>, TextBackground[]> outlines = new IdentityHashMap<>();
+    /** The box with keyboard focus, or null. */
+    private Box<?> focusedBox;
     private final Map<Box<?>, Integer> compositedColors = new IdentityHashMap<>();
     private final ClickTarget clickTarget = this::click;
     private Player explicitViewer;
@@ -255,6 +258,14 @@ public final class MountedLayout implements CanvasComponent {
             }
         }
         borders.clear();
+        for (TextBackground[] edges : outlines.values()) {
+            for (TextBackground edge : edges) {
+                if (edge != null) {
+                    edge.remove();
+                }
+            }
+        }
+        outlines.clear();
         compositedColors.clear();
         debugOverlay.clear();
     }
@@ -315,6 +326,14 @@ public final class MountedLayout implements CanvasComponent {
             }
         });
 
+        outlines.values().forEach(edges -> {
+            for (TextBackground edge : edges) {
+                if (edge != null) {
+                    edge.teleport(targetCanvas, interpolationDurationTicks);
+                }
+            }
+        });
+
         clickViewer = viewer;
         CanvasClicks.register(targetCanvas, clickViewer, clickTarget);
         syncBackgrounds(interpolationDurationTicks);
@@ -368,6 +387,7 @@ public final class MountedLayout implements CanvasComponent {
                     );
             }
             syncBoxBorders(box, viewer, bg, durationTicks);
+            syncBoxOutline(box, viewer, durationTicks);
             if (box instanceof Canvas pixelCanvas) {
                 pixelCanvas.sync(canvas, viewer, bg, Layers.at(box.paintStep + 1, viewer));
             }
@@ -431,6 +451,170 @@ public final class MountedLayout implements CanvasComponent {
         edges[1].sync(canvas, rightRect, borderArgb, depth, rotZ, rotX, rotY, pivX, pivY, durationTicks);
         edges[2].sync(canvas, bottomRect, borderArgb, depth, rotZ, rotX, rotY, pivX, pivY, durationTicks);
         edges[3].sync(canvas, leftRect, borderArgb, depth, rotZ, rotX, rotY, pivX, pivY, durationTicks);
+    }
+
+    /**
+     * Draws the outline of a box as four bars outside its border edge, above every other box. The outline
+     * does not take part in layout.
+     */
+    private void syncBoxOutline(Box<?> box, Player viewer, int durationTicksParam) {
+        Box.Outline outline = box.effectiveOutline();
+        boolean active = !box.isHidden() && outline.width() > 0 && box.rect() != null;
+        if (!active && !outlines.containsKey(box)) {
+            return;
+        }
+        TextBackground[] edges = outlines.computeIfAbsent(box, k -> new TextBackground[] {
+            new TextBackground(viewer),
+            new TextBackground(viewer),
+            new TextBackground(viewer),
+            new TextBackground(viewer),
+        });
+        Rect[] bars = { Rect.EMPTY, Rect.EMPTY, Rect.EMPTY, Rect.EMPTY };
+        double rotZ = box.visualRotateDeg();
+        double rotX = box.visualRotateXDeg();
+        double rotY = box.visualRotateYDeg();
+        if (active) {
+            Rect r = box.rect();
+            double w = outline.width();
+            double o = outline.offset();
+            Rect inner = new Rect(
+                r.x() - o,
+                r.y() - o,
+                Math.max(0, r.width() + 2 * o),
+                Math.max(0, r.height() + 2 * o)
+            );
+            bars[0] = new Rect(inner.x() - w, inner.y() - w, inner.width() + 2 * w, w);
+            bars[1] = new Rect(inner.right(), inner.y(), w, inner.height());
+            bars[2] = new Rect(inner.x() - w, inner.bottom(), inner.width() + 2 * w, w);
+            bars[3] = new Rect(inner.x() - w, inner.y(), w, inner.height());
+            boolean hasRot = Math.abs(rotZ) >= 1e-4 || Math.abs(rotX) >= 1e-4 || Math.abs(rotY) >= 1e-4;
+            if (!hasRot && box.clip() != null) {
+                for (int i = 0; i < bars.length; i++) {
+                    bars[i] = bars[i].intersect(box.clip());
+                }
+            }
+        }
+        int argb = active ? outline.argb() : 0;
+        float depth = Layers.at(Layers.MAX_STEP, viewer);
+        int durationTicks = durationTicksParam > 0 ? durationTicksParam : box.visualTransformationDurationTicks();
+        for (int i = 0; i < edges.length; i++) {
+            edges[i].sync(
+                canvas,
+                bars[i],
+                argb,
+                depth,
+                rotZ,
+                rotX,
+                rotY,
+                box.visualPivotX(),
+                box.visualPivotY(),
+                durationTicks
+            );
+        }
+    }
+
+    // --- keyboard focus ----------------------------------------------------------------------------------
+
+    /**
+     * Moves keyboard focus to the nearest focusable box in {@code direction}. The first call only puts the
+     * focus on a box: the selected one, else the one under the cursor, else the top-left one.
+     *
+     * @return false if the layout has no focusable box
+     */
+    public boolean moveFocus(FocusDirection direction) {
+        List<Box<?>> candidates = new ArrayList<>();
+        for (Box<?> box : boxes) {
+            if (focusable(box)) {
+                candidates.add(box);
+            }
+        }
+        if (candidates.isEmpty()) {
+            setFocus(null);
+            return false;
+        }
+        if (focusedBox == null || !candidates.contains(focusedBox)) {
+            setFocus(initialFocus(candidates));
+            return true;
+        }
+        List<Box<?>> others = new ArrayList<>(candidates);
+        others.remove(focusedBox);
+        int index = FocusNavigation.next(focusedBox.rect(), others.stream().map(Box::rect).toList(), direction);
+        if (index >= 0) {
+            setFocus(others.get(index));
+        }
+        return true;
+    }
+
+    /**
+     * Runs the click handler of the focused box, as a click on it would.
+     *
+     * @return true if a focused box handled it
+     */
+    public boolean activateFocus(Player player) {
+        Box<?> box = focusedBox;
+        if (box == null || !focusable(box)) {
+            return false;
+        }
+        Rect r = box.rect();
+        box.effectiveOnClick().onClick(player, r.centerX(), r.centerY());
+        if (canvas != null) {
+            refresh();
+        }
+        return true;
+    }
+
+    /** Removes keyboard focus, for example when the player uses the mouse. */
+    public void clearFocus() {
+        setFocus(null);
+    }
+
+    private boolean focusable(Box<?> box) {
+        if (!box.canFocus() || insideDisabled(box)) {
+            return false;
+        }
+        Rect r = box.rect();
+        if (r == null || r.width() <= 0 || r.height() <= 0) {
+            return false;
+        }
+        return box.clip() == null || !r.intersect(box.clip()).isEmpty();
+    }
+
+    private Box<?> initialFocus(List<Box<?>> candidates) {
+        for (Box<?> box : candidates) {
+            if (box.is(State.SELECTED)) {
+                return box;
+            }
+        }
+        Box<?> hovered = null;
+        for (Box<?> box : candidates) {
+            if (box.is(State.HOVERED)) {
+                // Children follow their parents, so the last one is the deepest.
+                hovered = box;
+            }
+        }
+        if (hovered != null) {
+            return hovered;
+        }
+        return candidates
+            .stream()
+            .min(Comparator.comparingDouble((Box<?> box) -> box.rect().y()).thenComparingDouble(box -> box.rect().x()))
+            .orElseThrow();
+    }
+
+    private void setFocus(Box<?> next) {
+        if (focusedBox == next) {
+            return;
+        }
+        if (focusedBox != null && focusedBox.setFocused(false)) {
+            applyStyle(focusedBox);
+        }
+        focusedBox = next;
+        if (next != null && next.setFocused(true)) {
+            applyStyle(next);
+        }
+        if (canvas != null) {
+            refresh();
+        }
     }
 
     private int compositedBackground(Box<?> box) {
@@ -809,6 +993,13 @@ public final class MountedLayout implements CanvasComponent {
         for (Box<?> box : boxes) {
             box.updateStates();
             applyStyle(box);
+        }
+        // The focused box can be gone, hidden or disabled after a change.
+        Box<?> focus = focusedBox;
+        if (focus != null && !focusable(focus)) {
+            focusedBox = null;
+            focus.setFocused(false);
+            applyStyle(focus);
         }
     }
 

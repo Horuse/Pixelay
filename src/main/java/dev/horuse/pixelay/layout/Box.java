@@ -127,6 +127,12 @@ public class Box<S extends Box<S>> implements LayoutItem, CanvasComponent {
     private TransformTransitionState transformTransition;
     /** Shows if the pointer is over this box or a descendant. Represents CSS {@code :hover}. */
     private volatile boolean hovered;
+    /** Shows if this box has keyboard focus. Represents CSS {@code :focus-visible}. */
+    private volatile boolean focused;
+    /** Outline drawn outside the border edge, which does not take part in layout (CSS {@code outline}). */
+    private double outlineWidth;
+    private int outlineColor;
+    private double outlineOffset;
     private Rect rect = new Rect(0, 0, 0, 0);
 
     // Two cached sizes per pass: the natural size and the last constrained size.
@@ -663,6 +669,73 @@ public class Box<S extends Box<S>> implements LayoutItem, CanvasComponent {
 
     public int borderColor() {
         return borderColor;
+    }
+
+    /**
+     * Sets the outline width and ARGB color (CSS {@code outline}). It is drawn outside the border above the
+     * other boxes and does not change the layout.
+     */
+    public S outline(double widthPx, int argb) {
+        this.outlineWidth = Math.max(0, widthPx);
+        this.outlineColor = argb;
+        return self();
+    }
+
+    /** Sets the outline width and CSS color string (CSS {@code outline}). */
+    public S outline(double widthPx, String cssColor) {
+        return outline(widthPx, ColorUtils.parse(cssColor));
+    }
+
+    /** Sets the gap between the border edge and the outline; negative draws it inside the box (CSS {@code outline-offset}). */
+    public S outlineOffset(double px) {
+        this.outlineOffset = px;
+        return self();
+    }
+
+    /** The outline to draw: width and offset in canvas px and the ARGB color. */
+    record Outline(double width, double offset, int argb) {
+        static final Outline NONE = new Outline(0, 0, 0);
+    }
+
+    /** Width of the focus ring a focused box gets when it has no outline of its own. */
+    private static final double FOCUS_RING_WIDTH = 2;
+    private static final int FOCUS_RING_COLOR = 0xFFFFFFFF;
+
+    /**
+     * The outline to draw now, from active states or the box itself. A focused box without an outline gets a
+     * white focus ring, like the default of a browser.
+     */
+    Outline effectiveOutline() {
+        if (hidden) {
+            return Outline.NONE;
+        }
+        Style style = activeStyle();
+        double width = style != null && style.outlineWidth() != null ? style.outlineWidth() : outlineWidth;
+        int color = style != null && style.outlineColor() != null ? style.outlineColor() : outlineColor;
+        double offset = style != null && style.outlineOffset() != null ? style.outlineOffset() : outlineOffset;
+        if (focused && (width <= 0 || color >>> 24 == 0)) {
+            width = FOCUS_RING_WIDTH;
+            color = FOCUS_RING_COLOR;
+        }
+        if (width <= 0 || color >>> 24 == 0) {
+            return Outline.NONE;
+        }
+        return new Outline(width, offset, ColorUtils.withOpacity(color, effectiveOpacity()));
+    }
+
+    /** Whether keyboard focus can land on this box: it is visible, clickable and not disabled. */
+    boolean canFocus() {
+        return !hidden && effectiveOnClick() != null && !is(State.DISABLED);
+    }
+
+    /** @return True if state changed. */
+    boolean setFocused(boolean value) {
+        if (focused == value) {
+            return false;
+        }
+        focused = value;
+        styleStale = true;
+        return true;
     }
 
     boolean hasBorder() {
@@ -1350,6 +1423,7 @@ public class Box<S extends Box<S>> implements LayoutItem, CanvasComponent {
             case DISABLED -> disabled;
             case HOVERED -> hovered;
             case SELECTED -> selected;
+            case FOCUSED -> focused;
         };
     }
 

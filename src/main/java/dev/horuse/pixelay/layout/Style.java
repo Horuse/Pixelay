@@ -12,6 +12,9 @@ public final class Style {
     private Integer background;
     private Integer borderColor;
     private Insets borderWidths;
+    private Double outlineWidth;
+    private Integer outlineColor;
+    private Double outlineOffset;
     private Double opacity;
     private TextContent text;
     private Insets padding;
@@ -63,6 +66,24 @@ public final class Style {
     /** Sets border color from a CSS color string. */
     public Style borderColor(String cssColor) {
         return borderColor(ColorUtils.parse(cssColor));
+    }
+
+    /** Sets the outline width and ARGB color; an outline is drawn outside the border and does not affect layout. */
+    public Style outline(double widthPx, int argb) {
+        this.outlineWidth = Math.max(0, widthPx);
+        this.outlineColor = argb;
+        return this;
+    }
+
+    /** Sets the outline width and CSS color string. */
+    public Style outline(double widthPx, String cssColor) {
+        return outline(widthPx, ColorUtils.parse(cssColor));
+    }
+
+    /** Sets the gap between the border edge and the outline; negative draws the outline inside the box. */
+    public Style outlineOffset(double px) {
+        this.outlineOffset = px;
+        return this;
     }
 
     /** Sets opacity multiplier between 0.0 and 1.0. */
@@ -218,6 +239,18 @@ public final class Style {
         return borderWidths;
     }
 
+    public Double outlineWidth() {
+        return outlineWidth;
+    }
+
+    public Integer outlineColor() {
+        return outlineColor;
+    }
+
+    public Double outlineOffset() {
+        return outlineOffset;
+    }
+
     public Double opacity() {
         return opacity;
     }
@@ -296,6 +329,15 @@ public final class Style {
         }
         if (borderWidths == null) {
             borderWidths = other.borderWidths;
+        }
+        if (outlineWidth == null) {
+            outlineWidth = other.outlineWidth;
+        }
+        if (outlineColor == null) {
+            outlineColor = other.outlineColor;
+        }
+        if (outlineOffset == null) {
+            outlineOffset = other.outlineOffset;
         }
         if (opacity == null) {
             opacity = other.opacity;

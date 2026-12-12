@@ -10,4 +10,6 @@ public enum State {
     HOVERED,
     /** Selected state for chosen items. */
     SELECTED,
+    /** Keyboard focus, like CSS {@code :focus-visible}. */
+    FOCUSED,
 }

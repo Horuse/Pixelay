@@ -7,6 +7,7 @@ import dev.horuse.pixelay.components.CanvasCursor;
 import dev.horuse.pixelay.data.Canvas;
 import dev.horuse.pixelay.data.CanvasResolution;
 import dev.horuse.pixelay.data.Layers;
+import dev.horuse.pixelay.layout.FocusDirection;
 import dev.horuse.pixelay.layout.MountedLayout;
 import dev.horuse.pixelay.layout.ScrollView;
 import dev.horuse.pixelay.listeners.ChatSuppression;
@@ -470,6 +471,8 @@ public final class ScreenSession {
                 layout.refresh();
                 return;
             }
+            // The focus ring is for the keyboard: a click hides it.
+            layout.clearFocus();
             layout.click(cursorX, cursorY, clicker);
         }
     }
@@ -546,12 +549,37 @@ public final class ScreenSession {
             }
             if (options.onKey() != null && options.onKey().test(this, key)) {
                 refresh();
-            } else if (key == ScreenKey.UP) {
-                scroll(-1);
-            } else if (key == ScreenKey.DOWN) {
-                scroll(1);
+            } else {
+                pressFocusKey(key);
             }
         });
+    }
+
+    /**
+     * Moves keyboard focus between the clickable boxes of the layout, or presses the focused one. W and S keep
+     * scrolling while the layout has something to scroll.
+     */
+    private void pressFocusKey(ScreenKey key) {
+        MountedLayout layout = currentLayout();
+        if (key == ScreenKey.CONFIRM) {
+            layout.activateFocus(player);
+            return;
+        }
+        boolean vertical = key == ScreenKey.UP || key == ScreenKey.DOWN;
+        int notches = key == ScreenKey.UP ? -1 : 1;
+        if (vertical && layout.scrollableAt(cursorX, cursorY) != null) {
+            scroll(notches);
+            return;
+        }
+        FocusDirection direction = switch (key) {
+            case UP -> FocusDirection.UP;
+            case DOWN -> FocusDirection.DOWN;
+            case LEFT -> FocusDirection.LEFT;
+            default -> FocusDirection.RIGHT;
+        };
+        if (!layout.moveFocus(direction) && vertical) {
+            scroll(notches);
+        }
     }
 
     void scroll(int notches) {
