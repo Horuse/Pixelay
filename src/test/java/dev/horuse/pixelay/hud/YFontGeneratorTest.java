@@ -8,6 +8,7 @@ import dev.horuse.pixelay.config.PixelaySettings;
 import dev.horuse.pixelay.content.PackFontScanner;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
@@ -54,6 +55,29 @@ class YFontGeneratorTest {
         assertTrue(jsonStr.contains("custom:font/icon.png"));
         assertTrue(jsonStr.contains("\uE001"));
         assertTrue(jsonStr.contains("-8400897"));
+    }
+
+    @Test
+    void theOrderOfScannedGlyphsDoesNotChangeTheFiles() {
+        PixelaySettings.FontYOffsets config = new PixelaySettings.FontYOffsets(true, 0, 0, 1, true);
+        PackFontScanner.Glyph icon = new PackFontScanner.Glyph(10, 8, 8, "test-pack", "custom:font/icon.png");
+        PackFontScanner.Glyph logo = new PackFontScanner.Glyph(20, 9, 16, "test-pack", "custom:font/logo.png");
+        Map<Integer, PackFontScanner.Glyph> scanned = new LinkedHashMap<>();
+        scanned.put(0xE001, icon);
+        scanned.put(0xE002, logo);
+        scanned.put(0xE003, icon);
+        Map<Integer, PackFontScanner.Glyph> reversed = new LinkedHashMap<>();
+        reversed.put(0xE003, icon);
+        reversed.put(0xE002, logo);
+        reversed.put(0xE001, icon);
+        Map<String, byte[]> files = new HashMap<>();
+        Map<String, byte[]> reversedFiles = new HashMap<>();
+
+        YFontGenerator.generate(config, scanned, files);
+        YFontGenerator.generate(config, reversed, reversedFiles);
+
+        assertEquals(files.keySet(), reversedFiles.keySet());
+        files.forEach((path, bytes) -> assertArrayEquals(bytes, reversedFiles.get(path), path));
     }
 
     @Test
