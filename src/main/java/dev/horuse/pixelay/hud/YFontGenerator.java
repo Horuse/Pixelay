@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * Generates font definitions with modified ascent values for vertical positioning.
@@ -80,7 +81,9 @@ public final class YFontGenerator {
         List<CustomGlyphGroup> customGroups = new ArrayList<>();
         if (config.includeScannedGlyphs() && scannedGlyphs != null && !scannedGlyphs.isEmpty()) {
             Map<String, CustomGlyphGroup> grouped = new LinkedHashMap<>();
-            for (Map.Entry<Integer, PackFontScanner.Glyph> entry : scannedGlyphs.entrySet()) {
+            // The order of the given map can change after a restart. The files must stay the same,
+            // because a new hash makes the players download the pack again.
+            for (Map.Entry<Integer, PackFontScanner.Glyph> entry : new TreeMap<>(scannedGlyphs).entrySet()) {
                 int cp = entry.getKey();
                 PackFontScanner.Glyph g = entry.getValue();
                 if (!g.defaultFont() || "space".equals(g.source()) || g.source() == null || g.source().isEmpty()) {
