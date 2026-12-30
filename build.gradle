@@ -7,7 +7,7 @@ plugins {
 
 group = 'dev.horuse'
 // Release builds pass -PreleaseVersion=<tag> (GitHub Actions, JitPack)
-version = findProperty('releaseVersion') ?: '1.0.0'
+version = findProperty('releaseVersion') ?: '0.1.0'
 
 repositories {
     mavenCentral()

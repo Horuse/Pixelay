@@ -19,9 +19,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
       - name: Build
         run: ./gradlew build -PreleaseVersion=${GITHUB_REF_NAME#v}
+      # The description of the release is the section of this version in CHANGELOG.md.
+      - name: Read the release notes
+        run: |
+          awk -v version="[${GITHUB_REF_NAME#v}]" \
+            '/^## /{found = ($2 == version); next} /^\[/{found = 0} found' CHANGELOG.md > notes.md
+          test -s notes.md
       - name: Publish GitHub release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
-          generate_release_notes: true
+          body_path: notes.md
+          # Versions below 1.0.0 are beta
+          prerelease: ${{ startsWith(github.ref_name, 'v0.') }}
           # Only the shaded server jar (skips -plain and -sources)
           files: build/libs/pixelay-*[0-9].jar

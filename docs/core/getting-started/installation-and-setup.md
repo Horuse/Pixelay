@@ -31,7 +31,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly 'com.github.Horuse:Pixelay:v1.0.0'
+    compileOnly 'com.github.Horuse:Pixelay:v0.1.0'
     compileOnly 'com.github.retrooper:packetevents-spigot:2.12.0'
 }
 ```
